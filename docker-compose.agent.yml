@@ -1,0 +1,48 @@
+services:
+  # Main Agent Service
+  agent-service:
+    build:
+      context: ./agent-service
+      dockerfile: Dockerfile
+    container_name: openwebui-agent
+    ports:
+      - "8081:8081"
+    environment:
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - SANDBOX_TIMEOUT=3600
+      - BROWSER_HEADLESS=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./agent-service/skills:/app/skills
+      - agent-data:/app/data
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # OpenWebUI (official image)
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: openwebui-main
+    ports:
+      - "8090:8080"
+    environment:
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-openwebui-secret}
+      - OPENAI_API_BASE_URLS=http://agent-service:8081/v1
+      - OPENAI_API_KEYS=sk-agent-local
+    volumes:
+      - open-webui-data:/app/backend/data
+    networks:
+      - agent-network
+    depends_on:
+      - agent-service
+    restart: unless-stopped
+
+volumes:
+  agent-data:
+  open-webui-data:
+
+networks:
+  agent-network:
+    name: agent-network
+    driver: bridge

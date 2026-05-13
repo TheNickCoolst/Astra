@@ -1,0 +1,27 @@
+services:
+  agent-service:
+    build:
+      context: ./agent-service
+      dockerfile: Dockerfile
+    container_name: openwebui-agent
+    ports:
+      - "8081:8081"
+    environment:
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - SANDBOX_TIMEOUT=${SANDBOX_TIMEOUT:-3600}
+      - BROWSER_HEADLESS=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./agent-service/skills:/app/skills
+      - agent-data:/app/data
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+volumes:
+  agent-data:
+
+networks:
+  agent-network:
+    driver: bridge
