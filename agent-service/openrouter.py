@@ -15,8 +15,8 @@ class OpenRouterClient:
             base_url=self.base_url,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
-                "HTTP-Referer": "https://openwebui.local",
-                "X-Title": "OpenWebUI Agent",
+                "HTTP-Referer": "https://astra.local",
+                "X-Title": "Astra Agent",
             },
             timeout=120.0,
         )

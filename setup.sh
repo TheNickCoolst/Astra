@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== OpenWebUI Agent Stack Setup ==="
+echo "=== Astra Agent Stack Setup ==="
 
 # Check dependencies
 if ! command -v docker &> /dev/null; then
@@ -24,7 +24,7 @@ fi
 mkdir -p agent-service/skills
 
 # Build and start
-echo "Building and starting stack..."
+echo "Building and starting Astra stack..."
 if docker compose version &> /dev/null; then
     docker compose -f docker-compose.agent.yml up --build -d
 else
@@ -32,10 +32,9 @@ else
 fi
 
 echo ""
-echo "Stack started:"
-echo "  OpenWebUI:     http://localhost:8080"
+echo "Astra Stack started:"
+echo "  Astra WebUI:   http://localhost:8090"
 echo "  Agent Service: http://localhost:8081"
-echo "  Firecrawl:     http://localhost:3002"
 echo ""
-echo "Add the OpenWebUI Function from open-webui-functions/agent_bridge.py"
+echo "Add the Astra Function from open-webui-functions/agent_bridge.py"
 echo "via Admin Panel > Functions > Create Function."

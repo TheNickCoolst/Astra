@@ -1,11 +1,13 @@
 """
-OpenWebUI Agent Service
+Astra Agent Service
 Orchestrates sandboxed execution, browser use, firecrawl, skills, and OpenRouter.
+Multi-agent parallel execution with real-time thinking streams.
 """
 import os
 import uuid
 import asyncio
 import time
+import json
 from contextlib import asynccontextmanager
 from typing import Optional, Dict, Any, List
 
@@ -21,6 +23,7 @@ from firecrawl_client import FirecrawlClient
 from skills import SkillsManager
 from openrouter import OpenRouterClient
 from agent import AgentRunner
+from parallel_agents import ParallelAgentOrchestrator
 
 # Config
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
@@ -34,12 +37,13 @@ firecrawl_client: Optional[FirecrawlClient] = None
 skills_mgr: Optional[SkillsManager] = None
 openrouter_client: Optional[OpenRouterClient] = None
 agent_runner: Optional[AgentRunner] = None
+parallel_orchestrator: Optional[ParallelAgentOrchestrator] = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global sandbox_mgr, browser_mgr, firecrawl_client, skills_mgr, openrouter_client, agent_runner
-    logger.info("Starting Agent Service...")
+    global sandbox_mgr, browser_mgr, firecrawl_client, skills_mgr, openrouter_client, agent_runner, parallel_orchestrator
+    logger.info("Starting Astra Agent Service...")
     sandbox_mgr = SandboxManager()
     browser_mgr = BrowserManager()
     firecrawl_client = FirecrawlClient(base_url=FIRECRAWL_API_URL)
@@ -52,8 +56,9 @@ async def lifespan(app: FastAPI):
         skills=skills_mgr,
         llm=openrouter_client,
     )
+    parallel_orchestrator = ParallelAgentOrchestrator(agent_runner)
     yield
-    logger.info("Shutting down Agent Service...")
+    logger.info("Shutting down Astra Agent Service...")
     if sandbox_mgr:
         await sandbox_mgr.cleanup_all()
     if browser_mgr:
@@ -61,9 +66,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="OpenWebUI Agent Service",
-    description="Backend agent with sandboxed execution, browser use, and skills.",
-    version="1.0.0",
+    title="Astra Agent Service",
+    description="Multi-agent AI system with sandboxed execution, browser use, and real-time thinking streams.",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -96,6 +101,26 @@ class ChatResponse(BaseModel):
     steps: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class ParallelChatRequest(BaseModel):
+    message: str
+    model: str = Field(default="openai/gpt-4o")
+    system_prompt: Optional[str] = None
+    max_subtasks: int = Field(default=4, ge=1, le=8)
+    stream_thinking: bool = True
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ThinkingStreamRequest(BaseModel):
+    chat_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    message: str
+    model: str = Field(default="openai/gpt-4o")
+    system_prompt: Optional[str] = None
+    skills: List[str] = Field(default_factory=list)
+    enable_browser: bool = True
+    enable_sandbox: bool = True
+    enable_firecrawl: bool = True
+
+
 class SandboxCommand(BaseModel):
     chat_id: str
     command: str
@@ -122,7 +147,12 @@ class SkillInstall(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "agent"}
+    return {
+        "status": "ok",
+        "service": "astra",
+        "version": "2.0.0",
+        "features": ["agent", "parallel_agents", "thinking_stream", "sandbox", "browser", "firecrawl", "skills"]
+    }
 
 
 # ---- Chat / Agent ----
@@ -163,6 +193,130 @@ async def _delayed_sandbox_cleanup(chat_id: str, delay: int):
     if sandbox_mgr:
         await sandbox_mgr.destroy(chat_id)
         logger.info(f"Sandbox {chat_id} cleaned up after {delay}s")
+
+
+# ---- Parallel Agents ----
+
+@app.post("/chat/parallel")
+async def parallel_chat(req: ParallelChatRequest):
+    """Run multiple agents in parallel and return structured results."""
+    if not parallel_orchestrator:
+        raise HTTPException(status_code=503, detail="Parallel orchestrator not initialized")
+    
+    try:
+        results = []
+        async for update in parallel_orchestrator.run_parallel(
+            query=req.message,
+            model=req.model,
+            system_prompt=req.system_prompt,
+            max_subtasks=req.max_subtasks,
+            stream_thinking=req.stream_thinking,
+        ):
+            results.append(update)
+        
+        # Return final result
+        final = results[-1] if results else {"type": "final", "data": {"response": "No result"}}
+        return final["data"]
+    except Exception as e:
+        logger.exception("Parallel agent run failed")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/chat/parallel/stream")
+async def parallel_chat_stream(req: ParallelChatRequest):
+    """Stream parallel agent execution in real-time."""
+    if not parallel_orchestrator:
+        raise HTTPException(status_code=503, detail="Parallel orchestrator not initialized")
+    
+    async def event_generator():
+        async for update in parallel_orchestrator.run_parallel(
+            query=req.message,
+            model=req.model,
+            system_prompt=req.system_prompt,
+            max_subtasks=req.max_subtasks,
+            stream_thinking=req.stream_thinking,
+        ):
+            yield f"data: {json.dumps(update)}\n\n"
+        yield "data: [DONE]\n\n"
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+    )
+
+
+@app.get("/chat/parallel/{job_id}")
+async def get_parallel_job_status(job_id: str):
+    """Get status of a running or completed parallel job."""
+    if not parallel_orchestrator:
+        raise HTTPException(status_code=503, detail="Parallel orchestrator not initialized")
+    
+    status = await parallel_orchestrator.get_job_status(job_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    return status
+
+
+# ---- Thinking Stream ----
+
+@app.post("/chat/thinking-stream")
+async def thinking_stream(req: ThinkingStreamRequest):
+    """
+    Stream the agent's thinking process in real-time.
+    Shows reasoning, tool calls, and intermediate steps as they happen.
+    """
+    if not agent_runner:
+        raise HTTPException(status_code=503, detail="Agent not initialized")
+    
+    async def event_generator():
+        created = int(time.time())
+        chat_id = req.chat_id
+        
+        # Send initial event
+        yield f'data: {json.dumps({"type": "start", "chat_id": chat_id, "timestamp": created})}\n\n'
+        
+        try:
+            async for chunk in agent_runner.run_stream(
+                chat_id=chat_id,
+                message=req.message,
+                model=req.model,
+                system_prompt=req.system_prompt,
+                skills=req.skills,
+                enable_browser=req.enable_browser,
+                enable_sandbox=req.enable_sandbox,
+                enable_firecrawl=req.enable_firecrawl,
+                context={},
+                history=[],
+            ):
+                # Parse chunk type for structured events
+                if '<details type="reasoning">' in chunk:
+                    event_type = "reasoning_start"
+                elif '</details>' in chunk and 'reasoning' in chunk:
+                    event_type = "reasoning_end"
+                elif '<details type="tool_calls">' in chunk:
+                    event_type = "tool_call"
+                else:
+                    event_type = "content"
+                
+                event = {
+                    "type": event_type,
+                    "chat_id": chat_id,
+                    "timestamp": int(time.time()),
+                    "content": chunk,
+                }
+                yield f'data: {json.dumps(event)}\n\n'
+        except Exception as e:
+            logger.exception("Thinking stream failed")
+            yield f'data: {json.dumps({"type": "error", "chat_id": chat_id, "error": str(e)})}\n\n'
+        
+        yield f'data: {json.dumps({"type": "complete", "chat_id": chat_id, "timestamp": int(time.time())})}\n\n'
+        yield "data: [DONE]\n\n"
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+    )
 
 
 # ---- Sandbox ----
@@ -292,10 +446,10 @@ async def openai_list_models():
         for m in models:
             model_id = m.get("id", "")
             data.append({
-                "id": f"agent/{model_id}",
+                "id": f"astra/{model_id}",
                 "object": "model",
                 "created": int(time.time()),
-                "owned_by": "agent",
+                "owned_by": "astra",
                 "name": m.get("name", model_id),
             })
         return {"object": "list", "data": data}
@@ -307,7 +461,7 @@ async def openai_list_models():
 def _build_openai_chat_params(req: OpenAIChatRequest):
     """Extract model, last user message, history and skills from an OpenAI-format request."""
     model = req.model
-    if model.startswith("agent/"):
+    if model.startswith("astra/"):
         model = model[6:]
 
     messages = req.messages or []
@@ -338,7 +492,7 @@ async def _stream_agent_response(chat_id, last_user_msg, model, history, skills)
     """Async generator that yields SSE lines for the agent stream."""
     created = int(time.time())
     # First chunk: role
-    yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"agent/{model}","choices":[{{"index":0,"delta":{{"role":"assistant"}},"finish_reason":null}}]}}\n\n'
+    yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"astra/{model}","choices":[{{"index":0,"delta":{{"role":"assistant"}},"finish_reason":null}}]}}\n\n'
 
     try:
         async for chunk in agent_runner.run_stream(
@@ -355,13 +509,13 @@ async def _stream_agent_response(chat_id, last_user_msg, model, history, skills)
         ):
             # Escape JSON string
             safe = chunk.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-            yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"agent/{model}","choices":[{{"index":0,"delta":{{"content":"{safe}"}},"finish_reason":null}}]}}\n\n'
+            yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"astra/{model}","choices":[{{"index":0,"delta":{{"content":"{safe}"}},"finish_reason":null}}]}}\n\n'
     except Exception as e:
         logger.exception("Agent stream failed")
         safe_err = str(e).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-        yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"agent/{model}","choices":[{{"index":0,"delta":{{"content":"{safe_err}"}},"finish_reason":null}}]}}\n\n'
+        yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"astra/{model}","choices":[{{"index":0,"delta":{{"content":"{safe_err}"}},"finish_reason":null}}]}}\n\n'
 
-    yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"agent/{model}","choices":[{{"index":0,"delta":{{}},"finish_reason":"stop"}}]}}\n\n'
+    yield f'data: {{"id":"chatcmpl-{chat_id}","object":"chat.completion.chunk","created":{created},"model":"astra/{model}","choices":[{{"index":0,"delta":{{}},"finish_reason":"stop"}}]}}\n\n'
     yield "data: [DONE]\n\n"
 
 
@@ -409,6 +563,21 @@ async def openai_chat(req: OpenAIChatRequest):
     except Exception as e:
         logger.exception("OpenAI chat completion failed")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---- Background cleanup task ----
+
+@app.on_event("startup")
+async def startup_cleanup_task():
+    """Periodically clean up old parallel jobs."""
+    async def cleanup_loop():
+        while True:
+            await asyncio.sleep(3600)  # Every hour
+            if parallel_orchestrator:
+                parallel_orchestrator.cleanup_old_jobs()
+    
+    # Start cleanup in background
+    asyncio.create_task(cleanup_loop())
 
 
 if __name__ == "__main__":

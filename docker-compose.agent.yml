@@ -4,7 +4,7 @@ services:
     build:
       context: ./agent-service
       dockerfile: Dockerfile
-    container_name: openwebui-agent
+    container_name: astra-agent
     ports:
       - "8081:8081"
     environment:
@@ -17,32 +17,32 @@ services:
       - ./agent-service/skills:/app/skills
       - agent-data:/app/data
     networks:
-      - agent-network
+      - astra-network
     restart: unless-stopped
 
-  # OpenWebUI (official image)
+  # OpenWebUI (official image) - Astra Frontend
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
-    container_name: openwebui-main
+    container_name: astra-webui
     ports:
       - "8090:8080"
     environment:
-      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-openwebui-secret}
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-astra-secret}
       - OPENAI_API_BASE_URLS=http://agent-service:8081/v1
       - OPENAI_API_KEYS=sk-agent-local
     volumes:
-      - open-webui-data:/app/backend/data
+      - astra-webui-data:/app/backend/data
     networks:
-      - agent-network
+      - astra-network
     depends_on:
       - agent-service
     restart: unless-stopped
 
 volumes:
   agent-data:
-  open-webui-data:
+  astra-webui-data:
 
 networks:
-  agent-network:
-    name: agent-network
+  astra-network:
+    name: astra-network
     driver: bridge

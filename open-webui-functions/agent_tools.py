@@ -1,6 +1,6 @@
 """
-Agent Bridge Tool for OpenWebUI Backend
-Drop this into open-webui/backend/open_webui/tools/agent_bridge.py
+Astra Agent Tools for WebUI Backend
+Drop this into open-webui/backend/open_webui/tools/astra_tools.py
 and register it in __init__.py if needed.
 
 Exposes agent tools: sandbox_exec, browser_navigate, browser_screenshot,
